@@ -1,0 +1,46 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m unittest discover -s tests -v
+
+  stack:
+    # Brings the whole stack up and proves it works end to end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose config --quiet
+      - run: docker compose up -d
+      - name: Wait for the Zabbix API
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS -H 'Content-Type: application/json-rpc' \
+                 -d '{"jsonrpc":"2.0","method":"apiinfo.version","params":{},"id":1}' \
+                 http://localhost:8080/api_jsonrpc.php; then echo; exit 0; fi
+            sleep 5
+          done
+          docker compose ps; docker compose logs --tail 50; exit 1
+      - name: Import example hosts and open a maintenance window
+        env:
+          ZABBIX_URL: http://localhost:8080
+          ZABBIX_USER: Admin
+          ZABBIX_PASSWORD: zabbix
+        run: |
+          python3 tools/zbx.py import-hosts examples/hosts.csv
+          python3 tools/zbx.py import-hosts examples/hosts.csv      # second run updates, no duplicates
+          python3 tools/zbx.py maintenance --group "Site North" --hours 1 --name "CI test"
+      - name: Grafana can query Zabbix
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:3000/api/health && break; sleep 5
+          done
+          curl -fsS -u admin:change-me-grafana http://localhost:3000/api/datasources/uid/zabbix/health
+          curl -fsS -u admin:change-me-grafana http://localhost:3000/api/dashboards/uid/infra-overview -o /dev/null
+      - if: failure()
+        run: docker compose logs --tail 100

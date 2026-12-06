@@ -1,0 +1,93 @@
+name: monitoring
+
+x-zabbix-db: &zabbix-db
+  DB_SERVER_HOST: postgres
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  POSTGRES_DB: ${POSTGRES_DB}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      retries: 10
+    networks: [backend]
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-${ZABBIX_VERSION:-7.0}-latest
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *zabbix-db
+      ZBX_CACHESIZE: 128M
+      ZBX_STARTPOLLERS: 10
+      ZBX_STARTPINGERS: 5
+    ports:
+      - "10051:10051"   # active agents and proxies
+    networks: [backend, agents]
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-${ZABBIX_VERSION:-7.0}-latest
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      zabbix-server: { condition: service_started }
+    environment:
+      <<: *zabbix-db
+      ZBX_SERVER_HOST: zabbix-server
+      PHP_TZ: ${TZ}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      interval: 15s
+      retries: 20
+    networks: [backend]
+
+  # Monitors the Zabbix server container itself
+  zabbix-agent:
+    image: zabbix/zabbix-agent2:alpine-${ZABBIX_VERSION:-7.0}-latest
+    restart: unless-stopped
+    environment:
+      ZBX_HOSTNAME: Zabbix server
+      ZBX_SERVER_HOST: zabbix-server
+    networks: [agents]
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    restart: unless-stopped
+    depends_on:
+      zabbix-web: { condition: service_healthy }
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_INSTALL_PLUGINS: alexanderzobnin-zabbix-app
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      ZABBIX_API_USER: ${ZABBIX_API_USER}
+      ZABBIX_API_PASSWORD: ${ZABBIX_API_PASSWORD}
+      TZ: ${TZ}
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    networks: [backend]
+
+volumes:
+  pgdata:
+  grafana:
+
+networks:
+  backend:
+  agents:

@@ -1,0 +1,4 @@
+host,name,ip,dns,type,groups,templates,tags,snmp_community
+web01,Web server 01,10.20.0.11,,agent,Linux servers;Site North,Linux by Zabbix agent active,role=web;site=north,
+db01,Database 01,10.20.0.21,,agent,Linux servers;Site North,Linux by Zabbix agent active,role=db;site=north,
+sw-north-01,Core switch North,10.20.0.2,,snmp,Network;Site North,Cisco IOS by SNMP,role=switch;site=north,
