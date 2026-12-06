@@ -21,7 +21,10 @@ jobs:
         run: |
           for i in $(seq 1 90); do
             out=$(curl -sS -H 'Content-Type: application/json-rpc'                  -d '{"jsonrpc":"2.0","method":"user.login","params":{"username":"Admin","password":"zabbix"},"id":1}'                  http://localhost:8080/api_jsonrpc.php || true)
-            if echo "$out" | grep -q '"result"'; then echo "ready after $((i*5))s"; exit 0; fi
+            # API logins work AND the server has finished its own startup (initial config sync)
+            if echo "$out" | grep -q '"result"' && docker compose logs zabbix-server | grep -q 'server #0 started'; then
+              echo "ready after $((i*5))s"; sleep 15; exit 0
+            fi
             sleep 5
           done
           echo "$out"; docker compose ps; docker compose logs --tail 50; exit 1
