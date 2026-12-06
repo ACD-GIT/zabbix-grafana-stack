@@ -104,7 +104,7 @@ def build_host_params(row, group_ids, template_ids):
 
 
 def ensure_groups(api, names, dry):
-    existing = {g["name"]: g["groupid"] for g in api.call("hostgroup.get", {"filter": {"name": sorted(names)}, "output": ["name"]})}
+    existing = {g["name"]: g["groupid"] for g in api.call("hostgroup.get", {"filter": {"name": sorted(names)}, "output": ["groupid", "name"]})}
     for n in sorted(set(names) - existing.keys()):
         print(f"+ host group {n}")
         existing[n] = "dry-run" if dry else api.call("hostgroup.create", {"name": n})["groupids"][0]
@@ -114,7 +114,7 @@ def ensure_groups(api, names, dry):
 def template_ids(api, names):
     if not names:
         return {}
-    found = {t["host"]: t["templateid"] for t in api.call("template.get", {"filter": {"host": sorted(names)}, "output": ["host"]})}
+    found = {t["host"]: t["templateid"] for t in api.call("template.get", {"filter": {"host": sorted(names)}, "output": ["templateid", "host"]})}
     missing = set(names) - found.keys()
     if missing:
         raise SystemExit(f"templates not found in Zabbix: {', '.join(sorted(missing))}")
@@ -126,7 +126,7 @@ def import_hosts(api, path, dry):
     groups = ensure_groups(api, {g for r in rows for g in split(r["groups"])}, dry)
     templates = template_ids(api, {t for r in rows for t in split(r.get("templates"))})
     existing = {h["host"]: h for h in api.call("host.get", {
-        "filter": {"host": [r["host"] for r in rows]}, "output": ["host"], "selectInterfaces": ["interfaceid", "main", "type"]})}
+        "filter": {"host": [r["host"] for r in rows]}, "output": ["hostid", "host"], "selectInterfaces": ["interfaceid", "main", "type"]})}
     created = updated = 0
     for r in rows:
         params = build_host_params(r, groups, templates)
