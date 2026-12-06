@@ -11,7 +11,7 @@
       group, e.g. right before an Ansible patch run.
 
 Connection: ZABBIX_URL (e.g. http://localhost:8080) plus either ZABBIX_TOKEN
-or ZABBIX_USER / ZABBIX_PASSWORD. Standard library only. Tested on Zabbix 7.0.
+or ZABBIX_USER / ZABBIX_PASSWORD (optional ZABBIX_TIMEOUT, seconds). Standard library only. Tested on Zabbix 7.0.
 """
 import argparse
 import csv
@@ -30,6 +30,8 @@ class ZabbixAPI:
         self.url = url.rstrip("/") + "/api_jsonrpc.php"
         self.token = token
         self._id = 0
+        # linking large templates on a busy server can take a while
+        self.timeout = float(os.environ.get("ZABBIX_TIMEOUT", "120"))
         if not token:
             self.token = self.call("user.login", {"username": user, "password": password}, auth=False)
 
@@ -39,7 +41,7 @@ class ZabbixAPI:
         req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json-rpc"})
         if auth:
             req.add_header("Authorization", f"Bearer {self.token}")
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
             data = json.load(r)
         if "error" in data:
             e = data["error"]
